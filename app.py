@@ -119,8 +119,7 @@ st.html("""
         border-radius: 15px !important;
     }
 
-    div[data-testid="stVerticalBlockBorderWrapper"]
-    > div {
+    div[data-testid="stVerticalBlockBorderWrapper"] > div {
         padding-top: 5px;
         padding-bottom: 5px;
     }
@@ -419,6 +418,9 @@ def get_explanation(recommendation):
 if "tasks" not in st.session_state:
     st.session_state.tasks = []
 
+if "dismissed" not in st.session_state:
+    st.session_state.dismissed = []
+
 
 # --------------------------------------------------
 # LOAD DATA
@@ -481,6 +483,7 @@ for _, row in creatives.iterrows():
         })
 
 
+# Highest priority first
 recommendations.sort(
     key=lambda item: item["priority"],
     reverse=True,
@@ -492,7 +495,9 @@ recommendations.sort(
 # --------------------------------------------------
 
 st.html("""
-<div class="product-eyebrow">Morning performance scan</div>
+<div class="product-eyebrow">
+    Morning performance scan
+</div>
 
 <div class="product-title">
     Performance Copilot
@@ -508,14 +513,28 @@ st.html("""
 # OVERVIEW
 # --------------------------------------------------
 
+active_recommendations = []
+
+for recommendation in recommendations:
+
+    task_id = (
+        f'{recommendation["platform"]}-'
+        f'{recommendation["type"]}-'
+        f'{recommendation["name"]}'
+    )
+
+    if task_id not in st.session_state.dismissed:
+        active_recommendations.append(recommendation)
+
+
 urgent_count = sum(
-    1 for rec in recommendations
+    1 for rec in active_recommendations
     if rec["priority"] >= 80
 )
 
 total_excess_spend = sum(
     rec["excess_spend"]
-    for rec in recommendations
+    for rec in active_recommendations
 )
 
 approved_count = len(
@@ -533,7 +552,7 @@ with overview1:
         </div>
 
         <div class="overview-value">
-            {len(recommendations)}
+            {len(active_recommendations)}
         </div>
 
         <div class="overview-note">
@@ -618,27 +637,27 @@ filter_choice = st.radio(
 if filter_choice == "Google":
 
     filtered_recommendations = [
-        rec for rec in recommendations
+        rec for rec in active_recommendations
         if rec["platform"] == "Google"
     ]
 
 elif filter_choice == "Meta":
 
     filtered_recommendations = [
-        rec for rec in recommendations
+        rec for rec in active_recommendations
         if rec["platform"] == "Meta"
     ]
 
 elif filter_choice == "Urgent":
 
     filtered_recommendations = [
-        rec for rec in recommendations
+        rec for rec in active_recommendations
         if rec["priority"] >= 80
     ]
 
 else:
 
-    filtered_recommendations = recommendations
+    filtered_recommendations = active_recommendations
 
 
 st.write("")
@@ -729,6 +748,7 @@ for recommendation in filtered_recommendations:
                 <div class="mini-label">
                     Severity
                 </div>
+
                 <div class="mini-value">
                     {recommendation["severity"]}
                 </div>
@@ -738,6 +758,7 @@ for recommendation in filtered_recommendations:
                 <div class="mini-label">
                     Impact
                 </div>
+
                 <div class="mini-value">
                     {recommendation["impact"]}
                 </div>
@@ -747,6 +768,7 @@ for recommendation in filtered_recommendations:
                 <div class="mini-label">
                     Confidence
                 </div>
+
                 <div class="mini-value">
                     {recommendation["confidence"]}%
                 </div>
@@ -783,12 +805,12 @@ for recommendation in filtered_recommendations:
         </div>
         """)
 
-        button_space, button_col = st.columns(
-            [4.6, 1.4],
+        button_space, approve_col, dismiss_col = st.columns(
+            [3.4, 1.7, 1],
             vertical_alignment="center",
         )
 
-        with button_col:
+        with approve_col:
 
             if already_approved:
 
@@ -819,11 +841,41 @@ for recommendation in filtered_recommendations:
 
                     st.rerun()
 
+        with dismiss_col:
+
+            if st.button(
+                "Dismiss",
+                key=f"dismiss-{task_id}",
+                use_container_width=True,
+            ):
+
+                if task_id not in st.session_state.dismissed:
+                    st.session_state.dismissed.append(task_id)
+
+                st.rerun()
+
     st.write("")
 
+
+# --------------------------------------------------
+# EMPTY STATE
+# --------------------------------------------------
 
 if not filtered_recommendations:
 
     st.info(
         "No recommendations match this filter."
+    )
+# Approved tasks remain available even if their recommendation is dismissed.
+if st.session_state.tasks:
+    st.subheader("Task list")
+    st.dataframe(
+        pd.DataFrame(st.session_state.tasks)[
+            ["name", "platform", "type", "priority", "status"]
+        ].rename(columns={
+            "name": "Name", "platform": "Platform", "type": "Type",
+            "priority": "Priority", "status": "Status",
+        }),
+        hide_index=True,
+        use_container_width=True,
     )
