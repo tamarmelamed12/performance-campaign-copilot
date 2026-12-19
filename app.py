@@ -1,20 +1,23 @@
-import streamlit as st
-import pandas as pd
+import html
+import json
 
+import pandas as pd
+import streamlit as st
+
+from logic.ai_explanation import generate_ai_explanation
 from logic.detection import (
     detect_campaign_anomaly,
     detect_creative_fatigue,
 )
-
 from logic.scoring import (
     calculate_campaign_scores,
     calculate_creative_scores,
 )
 
 
-# --------------------------------------------------
+# =========================================================
 # PAGE CONFIG
-# --------------------------------------------------
+# =========================================================
 
 st.set_page_config(
     page_title="Performance Campaign Copilot",
@@ -23,324 +26,401 @@ st.set_page_config(
 )
 
 
-# --------------------------------------------------
+# =========================================================
 # STYLING
-# --------------------------------------------------
+# =========================================================
 
 st.html("""
 <style>
 
-    .stApp {
-        background:
-            radial-gradient(
-                circle at top left,
-                rgba(74, 108, 247, 0.07),
-                transparent 30%
-            ),
-            #0b0f14;
-    }
+.stApp {
+    background:
+        radial-gradient(
+            circle at top left,
+            rgba(74, 108, 247, 0.08),
+            transparent 30%
+        ),
+        #0b0f14;
+}
 
-    .block-container {
-        max-width: 1180px;
-        padding-top: 2rem;
-        padding-bottom: 3rem;
-    }
+.block-container {
+    max-width: 1180px;
+    padding-top: 2rem;
+    padding-bottom: 4rem;
+}
 
-    #MainMenu {
-        visibility: hidden;
-    }
+#MainMenu {
+    visibility: hidden;
+}
 
-    footer {
-        visibility: hidden;
-    }
+footer {
+    visibility: hidden;
+}
 
-    /* Header */
 
-    .product-eyebrow {
-        color: #7f8a99;
-        font-size: 12px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        margin-bottom: 6px;
-    }
+/* ---------- HEADER ---------- */
 
-    .product-title {
-        color: #f5f7fa;
-        font-size: 36px;
-        line-height: 1.1;
-        font-weight: 750;
-        letter-spacing: -0.03em;
-        margin-bottom: 7px;
-    }
+.product-eyebrow {
+    color: #7f8a99;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+}
 
-    .product-subtitle {
-        color: #8c96a5;
-        font-size: 15px;
-        margin-bottom: 24px;
-    }
+.product-title {
+    color: #f5f7fa;
+    font-size: 38px;
+    line-height: 1.1;
+    font-weight: 750;
+    letter-spacing: -0.03em;
+    margin-bottom: 7px;
+}
 
-    /* Overview */
+.product-subtitle {
+    color: #8c96a5;
+    font-size: 15px;
+    margin-bottom: 26px;
+}
 
-    .overview-card {
-        background: #11171f;
-        border: 1px solid #202a36;
-        border-radius: 13px;
-        padding: 16px 18px;
-        min-height: 90px;
-    }
 
-    .overview-label {
-        color: #7f8a99;
-        font-size: 11px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: .06em;
-    }
+/* ---------- OVERVIEW ---------- */
 
-    .overview-value {
-        color: #f5f7fa;
-        font-size: 25px;
-        font-weight: 750;
-        margin-top: 4px;
-    }
+.overview-card {
+    background: #11171f;
+    border: 1px solid #202a36;
+    border-radius: 13px;
+    padding: 16px 18px;
+    min-height: 90px;
+}
 
-    .overview-note {
-        color: #66717f;
-        font-size: 11px;
-        margin-top: 1px;
-    }
+.overview-label {
+    color: #7f8a99;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
 
-    /* Recommendation container */
+.overview-value {
+    color: #f5f7fa;
+    font-size: 25px;
+    font-weight: 750;
+    margin-top: 4px;
+}
 
-    div[data-testid="stVerticalBlockBorderWrapper"] {
-        background: #10161d;
-        border: 1px solid #202a36 !important;
-        border-radius: 15px !important;
-    }
+.overview-note {
+    color: #66717f;
+    font-size: 11px;
+    margin-top: 1px;
+}
 
-    div[data-testid="stVerticalBlockBorderWrapper"] > div {
-        padding-top: 5px;
-        padding-bottom: 5px;
-    }
 
-    .rec-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 18px;
-    }
+/* ---------- RECOMMENDATION CARD ---------- */
 
-    .rec-badges {
-        display: flex;
-        gap: 7px;
-        margin-bottom: 9px;
-    }
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    background: #10161d;
+    border: 1px solid #202a36 !important;
+    border-radius: 15px !important;
+}
 
-    .badge {
-        display: inline-flex;
-        align-items: center;
-        padding: 4px 8px;
-        border-radius: 999px;
-        font-size: 10px;
-        font-weight: 750;
-        letter-spacing: .04em;
-    }
+.rec-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 18px;
+}
 
-    .platform-badge {
-        background: #19212b;
-        border: 1px solid #273342;
-        color: #aab4c0;
-    }
+.rec-badges {
+    display: flex;
+    gap: 7px;
+    margin-bottom: 9px;
+}
 
-    .urgent {
-        background: rgba(248, 81, 73, .12);
-        border: 1px solid rgba(248, 81, 73, .28);
-        color: #ff7b72;
-    }
+.badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: 0.04em;
+}
 
-    .high {
-        background: rgba(210, 153, 34, .12);
-        border: 1px solid rgba(210, 153, 34, .25);
-        color: #e3b341;
-    }
+.platform-badge {
+    background: #19212b;
+    border: 1px solid #273342;
+    color: #aab4c0;
+}
 
-    .medium {
-        background: rgba(88, 166, 255, .12);
-        border: 1px solid rgba(88, 166, 255, .25);
-        color: #79c0ff;
-    }
+.urgent {
+    background: rgba(248, 81, 73, 0.12);
+    border: 1px solid rgba(248, 81, 73, 0.28);
+    color: #ff7b72;
+}
 
-    .watch {
-        background: rgba(139, 148, 158, .12);
-        border: 1px solid rgba(139, 148, 158, .25);
-        color: #a5acb5;
-    }
+.high {
+    background: rgba(210, 153, 34, 0.12);
+    border: 1px solid rgba(210, 153, 34, 0.25);
+    color: #e3b341;
+}
 
-    .rec-title {
-        color: #f4f7fa;
-        font-size: 22px;
-        font-weight: 750;
-        letter-spacing: -.015em;
-        margin-bottom: 2px;
-    }
+.medium {
+    background: rgba(88, 166, 255, 0.12);
+    border: 1px solid rgba(88, 166, 255, 0.25);
+    color: #79c0ff;
+}
 
-    .rec-type {
-        color: #7f8a99;
-        font-size: 12px;
-    }
+.watch {
+    background: rgba(139, 148, 158, 0.12);
+    border: 1px solid rgba(139, 148, 158, 0.25);
+    color: #a5acb5;
+}
 
-    .priority-score {
-        color: #f5f7fa;
-        font-size: 27px;
-        font-weight: 750;
-        text-align: right;
-    }
+.rec-title {
+    color: #f4f7fa;
+    font-size: 22px;
+    font-weight: 750;
+    letter-spacing: -0.015em;
+    margin-bottom: 2px;
+}
 
-    .priority-caption {
-        color: #66717f;
-        font-size: 9px;
-        text-align: right;
-        text-transform: uppercase;
-        letter-spacing: .08em;
-    }
+.rec-type {
+    color: #7f8a99;
+    font-size: 12px;
+}
 
-    .impact-pill {
-        display: inline-block;
-        margin-top: 8px;
-        color: #c2cad4;
-        background: #151d26;
-        border: 1px solid #263240;
-        padding: 5px 9px;
-        border-radius: 8px;
-        font-size: 11px;
-    }
+.priority-score {
+    color: #f5f7fa;
+    font-size: 27px;
+    font-weight: 750;
+    text-align: right;
+}
 
-    /* Compact metrics */
+.priority-caption {
+    color: #66717f;
+    font-size: 9px;
+    text-align: right;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
 
-    .metric-row {
-        display: flex;
-        gap: 8px;
-        margin: 14px 0 14px 0;
-    }
+.impact-pill {
+    display: inline-block;
+    margin-top: 8px;
+    color: #c2cad4;
+    background: #151d26;
+    border: 1px solid #263240;
+    padding: 5px 9px;
+    border-radius: 8px;
+    font-size: 11px;
+}
 
-    .mini-metric {
-        background: #0d131a;
-        border: 1px solid #1c2631;
-        border-radius: 8px;
-        padding: 7px 10px;
-        min-width: 115px;
-    }
 
-    .mini-label {
-        color: #66717f;
-        font-size: 9px;
-        text-transform: uppercase;
-        letter-spacing: .07em;
-    }
+/* ---------- METRICS ---------- */
 
-    .mini-value {
-        color: #dce3eb;
-        font-size: 14px;
-        font-weight: 700;
-        margin-top: 1px;
-    }
+.metric-row {
+    display: flex;
+    gap: 8px;
+    margin: 14px 0;
+}
 
-    /* Recommendation text */
+.mini-metric {
+    background: #0d131a;
+    border: 1px solid #1c2631;
+    border-radius: 8px;
+    padding: 7px 10px;
+    min-width: 115px;
+}
 
-    .section-label {
-        color: #7f8a99;
-        font-size: 10px;
-        font-weight: 750;
-        letter-spacing: .07em;
-        text-transform: uppercase;
-        margin-top: 11px;
-        margin-bottom: 2px;
-    }
+.mini-label {
+    color: #66717f;
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+}
 
-    .section-text {
-        color: #d6dde5;
-        font-size: 13px;
-        line-height: 1.45;
-    }
+.mini-value {
+    color: #dce3eb;
+    font-size: 14px;
+    font-weight: 700;
+    margin-top: 1px;
+}
 
-    .action-box {
-        background: rgba(74, 108, 247, .07);
-        border: 1px solid rgba(74, 108, 247, .22);
-        border-radius: 9px;
-        padding: 10px 12px;
-        margin-top: 13px;
-        margin-bottom: 7px;
-    }
 
-    .action-title {
-        color: #8ea5ff;
-        font-size: 10px;
-        font-weight: 750;
-        text-transform: uppercase;
-        letter-spacing: .06em;
-        margin-bottom: 3px;
-    }
+/* ---------- AI LABEL ---------- */
 
-    .action-text {
-        color: #e4e9ef;
-        font-size: 13px;
-        line-height: 1.45;
-    }
+.ai-label {
+    display: inline-block;
+    margin-top: 3px;
+    margin-bottom: 8px;
+    color: #9db1ff;
+    background: rgba(74, 108, 247, 0.10);
+    border: 1px solid rgba(74, 108, 247, 0.25);
+    border-radius: 999px;
+    padding: 4px 8px;
+    font-size: 9px;
+    font-weight: 750;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
 
-    /* Buttons */
+.fallback-label {
+    display: inline-block;
+    margin-top: 3px;
+    margin-bottom: 8px;
+    color: #a5acb5;
+    background: #151d26;
+    border: 1px solid #263240;
+    border-radius: 999px;
+    padding: 4px 8px;
+    font-size: 9px;
+    font-weight: 750;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
 
-    .stButton > button {
-        border-radius: 8px;
-        font-weight: 700;
-        min-height: 36px;
-        font-size: 13px;
-    }
 
-    /* Filters */
+/* ---------- TEXT ---------- */
 
-    div[role="radiogroup"] {
-        gap: 6px;
-    }
+.section-label {
+    color: #7f8a99;
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    margin-top: 11px;
+    margin-bottom: 2px;
+}
 
-    div[role="radiogroup"] label {
-        background: #11171f;
-        border: 1px solid #202a36;
-        padding: 5px 11px;
-        border-radius: 999px;
-    }
+.section-text {
+    color: #d6dde5;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.action-box {
+    background: rgba(74, 108, 247, 0.07);
+    border: 1px solid rgba(74, 108, 247, 0.22);
+    border-radius: 9px;
+    padding: 10px 12px;
+    margin-top: 13px;
+    margin-bottom: 7px;
+}
+
+.action-title {
+    color: #8ea5ff;
+    font-size: 10px;
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 3px;
+}
+
+.action-text {
+    color: #e4e9ef;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+
+/* ---------- TASK LIST ---------- */
+
+.task-title {
+    color: #f5f7fa;
+    font-size: 22px;
+    font-weight: 700;
+    margin-top: 20px;
+    margin-bottom: 4px;
+}
+
+.task-subtitle {
+    color: #7f8a99;
+    font-size: 13px;
+    margin-bottom: 14px;
+}
+
+.task-row {
+    background: #11171f;
+    border: 1px solid #202a36;
+    border-radius: 10px;
+    padding: 11px 13px;
+    margin-bottom: 7px;
+}
+
+.task-name {
+    color: #e4e9ef;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.task-meta {
+    color: #7f8a99;
+    font-size: 11px;
+    margin-top: 2px;
+}
+
+
+/* ---------- STREAMLIT ELEMENTS ---------- */
+
+.stButton > button {
+    border-radius: 8px;
+    font-weight: 700;
+    min-height: 36px;
+    font-size: 13px;
+}
+
+div[role="radiogroup"] {
+    gap: 6px;
+}
+
+div[role="radiogroup"] label {
+    background: #11171f;
+    border: 1px solid #202a36;
+    padding: 5px 11px;
+    border-radius: 999px;
+}
 
 </style>
 """)
 
 
-# --------------------------------------------------
+# =========================================================
 # HELPERS
-# --------------------------------------------------
+# =========================================================
 
 def get_priority_label(score):
     if score >= 80:
         return "Urgent"
-    elif score >= 60:
+
+    if score >= 60:
         return "High"
-    elif score >= 40:
+
+    if score >= 40:
         return "Medium"
-    else:
-        return "Watch"
+
+    return "Watch"
 
 
 def get_priority_class(score):
     if score >= 80:
         return "urgent"
-    elif score >= 60:
+
+    if score >= 60:
         return "high"
-    elif score >= 40:
+
+    if score >= 40:
         return "medium"
-    else:
-        return "watch"
+
+    return "watch"
 
 
-def get_explanation(recommendation):
+def get_rule_based_explanation(recommendation):
+    """
+    Safe fallback when the AI API is unavailable.
+    All values come directly from the recommendation data.
+    """
 
     if recommendation["type"] == "Campaign Performance Anomaly":
 
@@ -365,8 +445,8 @@ def get_explanation(recommendation):
         )
 
         recommended_action = (
-            "Review the campaign before scaling further and identify "
-            "which part of the funnel is driving the CPL increase."
+            "Review the campaign before scaling further and investigate "
+            "which part of the funnel is contributing to the CPL increase."
         )
 
     else:
@@ -388,20 +468,20 @@ def get_explanation(recommendation):
         ) * 100
 
         what_happened = (
-            f'CTR declined by {ctr_decline:.1f}% while CPL '
-            f'increased by {cpl_change:.1f}%. '
-            f'Frequency has reached {recommendation["frequency"]:.1f}.'
+            f'CTR declined by {ctr_decline:.1f}% while CPL increased '
+            f'by {cpl_change:.1f}%. Frequency reached '
+            f'{recommendation["frequency"]:.1f}.'
         )
 
         why_it_matters = (
             f'The combination of declining engagement and rising cost '
-            f'indicates creative fatigue. Estimated excess spend is '
-            f'${recommendation["excess_spend"]:,.0f}.'
+            f'indicates possible creative fatigue. Estimated excess '
+            f'spend is ${recommendation["excess_spend"]:,.0f}.'
         )
 
         recommended_action = (
-            "Review this creative for replacement or refresh and compare "
-            "delivery with the strongest active creative."
+            "Review the creative for replacement or refresh and compare "
+            "its performance with the strongest active creative."
         )
 
     return (
@@ -411,9 +491,56 @@ def get_explanation(recommendation):
     )
 
 
-# --------------------------------------------------
+def get_ai_model():
+    try:
+        return st.secrets.get(
+            "OPENROUTER_MODEL",
+            "openrouter/free",
+        )
+
+    except Exception:
+        return "openrouter/free"
+
+
+def has_ai_key():
+    try:
+        return bool(
+            st.secrets["OPENROUTER_API_KEY"]
+        )
+
+    except Exception:
+        return False
+
+
+@st.cache_data(
+    show_spinner=False,
+    ttl=3600,
+)
+def get_cached_ai_explanation(
+    recommendation_json,
+    model,
+):
+    """
+    AI only generates narrative text.
+    It does not detect issues or calculate scores.
+    """
+
+    recommendation = json.loads(
+        recommendation_json
+    )
+
+    return generate_ai_explanation(
+        recommendation=recommendation,
+        api_key=st.secrets[
+            "OPENROUTER_API_KEY"
+        ],
+        model=model,
+    )
+
+
+# =========================================================
 # SESSION STATE
-# --------------------------------------------------
+# =========================================================
 
 if "tasks" not in st.session_state:
     st.session_state.tasks = []
@@ -422,64 +549,117 @@ if "dismissed" not in st.session_state:
     st.session_state.dismissed = []
 
 
-# --------------------------------------------------
-# LOAD DATA
-# --------------------------------------------------
+# =========================================================
+# LOAD DEMO DATA
+# =========================================================
 
-campaigns = pd.read_csv("data/campaigns.csv")
-creatives = pd.read_csv("data/creatives.csv")
+campaigns = pd.read_csv(
+    "data/campaigns.csv"
+)
+
+creatives = pd.read_csv(
+    "data/creatives.csv"
+)
 
 recommendations = []
 
 
-# --------------------------------------------------
-# CAMPAIGN RECOMMENDATIONS
-# --------------------------------------------------
+# =========================================================
+# CAMPAIGN DETECTION
+# =========================================================
 
 for _, row in campaigns.iterrows():
 
     if detect_campaign_anomaly(row):
 
-        scores = calculate_campaign_scores(row)
+        scores = calculate_campaign_scores(
+            row
+        )
 
         recommendations.append({
-            "platform": row["platform"],
-            "name": row["campaign_name"],
-            "type": "Campaign Performance Anomaly",
-            "priority": scores["priority"],
-            "severity": scores["severity"],
-            "impact": scores["impact"],
-            "confidence": scores["confidence"],
-            "excess_spend": scores["excess_spend"],
-            "current_cpl": row["current_cpl"],
-            "baseline_cpl": row["baseline_cpl"],
+            "platform": str(
+                row["platform"]
+            ),
+            "name": str(
+                row["campaign_name"]
+            ),
+            "type": (
+                "Campaign Performance Anomaly"
+            ),
+            "priority": scores[
+                "priority"
+            ],
+            "severity": scores[
+                "severity"
+            ],
+            "impact": scores[
+                "impact"
+            ],
+            "confidence": scores[
+                "confidence"
+            ],
+            "excess_spend": scores[
+                "excess_spend"
+            ],
+            "current_cpl": float(
+                row["current_cpl"]
+            ),
+            "baseline_cpl": float(
+                row["baseline_cpl"]
+            ),
         })
 
 
-# --------------------------------------------------
-# CREATIVE RECOMMENDATIONS
-# --------------------------------------------------
+# =========================================================
+# CREATIVE DETECTION
+# =========================================================
 
 for _, row in creatives.iterrows():
 
     if detect_creative_fatigue(row):
 
-        scores = calculate_creative_scores(row)
+        scores = calculate_creative_scores(
+            row
+        )
 
         recommendations.append({
-            "platform": row["platform"],
-            "name": row["creative_name"],
+            "platform": str(
+                row["platform"]
+            ),
+            "name": str(
+                row["creative_name"]
+            ),
             "type": "Creative Fatigue",
-            "priority": scores["priority"],
-            "severity": scores["severity"],
-            "impact": scores["impact"],
-            "confidence": scores["confidence"],
-            "excess_spend": scores["excess_spend"],
-            "current_ctr": row["current_ctr"],
-            "baseline_ctr": row["baseline_ctr"],
-            "current_cpl": row["current_cpl"],
-            "baseline_cpl": row["baseline_cpl"],
-            "frequency": row["frequency"],
+            "priority": scores[
+                "priority"
+            ],
+            "severity": scores[
+                "severity"
+            ],
+            "impact": scores[
+                "impact"
+            ],
+            "confidence": scores[
+                "confidence"
+            ],
+            "excess_spend": scores[
+                "excess_spend"
+            ],
+            "current_ctr": float(
+                row["current_ctr"]
+            ),
+            "baseline_ctr": float(
+                row["baseline_ctr"]
+            ),
+            "current_cpl": float(
+                row["current_cpl"]
+            ),
+            "baseline_cpl": float(
+                row["baseline_cpl"]
+            ),
+            "frequency": float(
+                row["frequency"]
+            ),
         })
 
 
@@ -490,9 +670,32 @@ recommendations.sort(
 )
 
 
-# --------------------------------------------------
+# =========================================================
+# ACTIVE RECOMMENDATIONS
+# =========================================================
+
+active_recommendations = []
+
+for recommendation in recommendations:
+
+    recommendation_id = (
+        f'{recommendation["platform"]}-'
+        f'{recommendation["type"]}-'
+        f'{recommendation["name"]}'
+    )
+
+    if (
+        recommendation_id
+        not in st.session_state.dismissed
+    ):
+        active_recommendations.append(
+            recommendation
+        )
+
+
+# =========================================================
 # HEADER
-# --------------------------------------------------
+# =========================================================
 
 st.html("""
 <div class="product-eyebrow">
@@ -509,32 +712,21 @@ st.html("""
 """)
 
 
-# --------------------------------------------------
+# =========================================================
 # OVERVIEW
-# --------------------------------------------------
-
-active_recommendations = []
-
-for recommendation in recommendations:
-
-    task_id = (
-        f'{recommendation["platform"]}-'
-        f'{recommendation["type"]}-'
-        f'{recommendation["name"]}'
-    )
-
-    if task_id not in st.session_state.dismissed:
-        active_recommendations.append(recommendation)
-
+# =========================================================
 
 urgent_count = sum(
-    1 for rec in active_recommendations
-    if rec["priority"] >= 80
+    1
+    for recommendation
+    in active_recommendations
+    if recommendation["priority"] >= 80
 )
 
 total_excess_spend = sum(
-    rec["excess_spend"]
-    for rec in active_recommendations
+    recommendation["excess_spend"]
+    for recommendation
+    in active_recommendations
 )
 
 approved_count = len(
@@ -542,11 +734,15 @@ approved_count = len(
 )
 
 
-overview1, overview2, overview3, overview4 = st.columns(4)
+overview1, overview2, overview3, overview4 = st.columns(
+    4
+)
+
 
 with overview1:
     st.html(f"""
     <div class="overview-card">
+
         <div class="overview-label">
             Needs attention
         </div>
@@ -558,12 +754,15 @@ with overview1:
         <div class="overview-note">
             Recommendations found
         </div>
+
     </div>
     """)
+
 
 with overview2:
     st.html(f"""
     <div class="overview-card">
+
         <div class="overview-label">
             Urgent
         </div>
@@ -575,12 +774,15 @@ with overview2:
         <div class="overview-note">
             Review first
         </div>
+
     </div>
     """)
+
 
 with overview3:
     st.html(f"""
     <div class="overview-card">
+
         <div class="overview-label">
             Est. excess spend
         </div>
@@ -592,12 +794,15 @@ with overview3:
         <div class="overview-note">
             Across detected issues
         </div>
+
     </div>
     """)
+
 
 with overview4:
     st.html(f"""
     <div class="overview-card">
+
         <div class="overview-label">
             Approved
         </div>
@@ -609,6 +814,7 @@ with overview4:
         <div class="overview-note">
             Added to task list
         </div>
+
     </div>
     """)
 
@@ -617,9 +823,9 @@ st.write("")
 st.write("")
 
 
-# --------------------------------------------------
+# =========================================================
 # FILTERS
-# --------------------------------------------------
+# =========================================================
 
 filter_choice = st.radio(
     "Filter recommendations",
@@ -637,35 +843,46 @@ filter_choice = st.radio(
 if filter_choice == "Google":
 
     filtered_recommendations = [
-        rec for rec in active_recommendations
-        if rec["platform"] == "Google"
+        recommendation
+        for recommendation
+        in active_recommendations
+        if recommendation["platform"]
+        == "Google"
     ]
 
 elif filter_choice == "Meta":
 
     filtered_recommendations = [
-        rec for rec in active_recommendations
-        if rec["platform"] == "Meta"
+        recommendation
+        for recommendation
+        in active_recommendations
+        if recommendation["platform"]
+        == "Meta"
     ]
 
 elif filter_choice == "Urgent":
 
     filtered_recommendations = [
-        rec for rec in active_recommendations
-        if rec["priority"] >= 80
+        recommendation
+        for recommendation
+        in active_recommendations
+        if recommendation["priority"]
+        >= 80
     ]
 
 else:
 
-    filtered_recommendations = active_recommendations
+    filtered_recommendations = (
+        active_recommendations
+    )
 
 
 st.write("")
 
 
-# --------------------------------------------------
+# =========================================================
 # RECOMMENDATION CARDS
-# --------------------------------------------------
+# =========================================================
 
 for recommendation in filtered_recommendations:
 
@@ -677,24 +894,143 @@ for recommendation in filtered_recommendations:
         recommendation["priority"]
     )
 
-    (
-        what_happened,
-        why_it_matters,
-        recommended_action,
-    ) = get_explanation(recommendation)
-
-    task_id = (
+    recommendation_id = (
         f'{recommendation["platform"]}-'
         f'{recommendation["type"]}-'
         f'{recommendation["name"]}'
     )
 
     already_approved = any(
-        task["id"] == task_id
+        task["id"] == recommendation_id
         for task in st.session_state.tasks
     )
 
-    with st.container(border=True):
+
+    # ----------------------------
+    # FALLBACK TEXT
+    # ----------------------------
+
+    (
+        fallback_what_happened,
+        fallback_why_it_matters,
+        fallback_recommended_action,
+    ) = get_rule_based_explanation(
+        recommendation
+    )
+
+    what_happened = (
+        fallback_what_happened
+    )
+
+    why_it_matters = (
+        fallback_why_it_matters
+    )
+
+    recommended_action = (
+        fallback_recommended_action
+    )
+
+    explanation_source = (
+        "Rule-based fallback"
+    )
+
+    source_class = (
+        "fallback-label"
+    )
+
+
+    # ----------------------------
+    # AI TEXT
+    # ----------------------------
+
+    if has_ai_key():
+
+        try:
+
+            recommendation_json = (
+                json.dumps(
+                    recommendation,
+                    sort_keys=True,
+                )
+            )
+
+            ai_explanation = (
+                get_cached_ai_explanation(
+                    recommendation_json,
+                    get_ai_model(),
+                )
+            )
+
+            what_happened = (
+                ai_explanation[
+                    "what_happened"
+                ]
+            )
+
+            why_it_matters = (
+                ai_explanation[
+                    "why_it_matters"
+                ]
+            )
+
+            recommended_action = (
+                ai_explanation[
+                    "recommended_action"
+                ]
+            )
+
+            explanation_source = (
+                "AI-generated explanation"
+            )
+
+            source_class = (
+                "ai-label"
+            )
+
+        except Exception:
+
+            explanation_source = (
+                "Rule-based fallback"
+            )
+
+            source_class = (
+                "fallback-label"
+            )
+
+
+    # Prevent AI text from being interpreted as HTML
+    safe_what_happened = html.escape(
+        str(what_happened)
+    )
+
+    safe_why_it_matters = html.escape(
+        str(why_it_matters)
+    )
+
+    safe_recommended_action = html.escape(
+        str(recommended_action)
+    )
+
+    safe_name = html.escape(
+        str(recommendation["name"])
+    )
+
+    safe_platform = html.escape(
+        str(recommendation["platform"])
+    )
+
+    safe_type = html.escape(
+        str(recommendation["type"])
+    )
+
+
+    # ----------------------------
+    # CARD
+    # ----------------------------
+
+    with st.container(
+        border=True
+    ):
 
         st.html(f"""
         <div class="rec-header">
@@ -703,22 +1039,26 @@ for recommendation in filtered_recommendations:
 
                 <div class="rec-badges">
 
-                    <span class="badge {priority_class}">
+                    <span
+                        class="badge {priority_class}"
+                    >
                         {priority_label.upper()}
                     </span>
 
-                    <span class="badge platform-badge">
-                        {recommendation["platform"]}
+                    <span
+                        class="badge platform-badge"
+                    >
+                        {safe_platform}
                     </span>
 
                 </div>
 
                 <div class="rec-title">
-                    {recommendation["name"]}
+                    {safe_name}
                 </div>
 
                 <div class="rec-type">
-                    {recommendation["type"]}
+                    {safe_type}
                 </div>
 
                 <div class="impact-pill">
@@ -742,9 +1082,11 @@ for recommendation in filtered_recommendations:
 
         </div>
 
+
         <div class="metric-row">
 
             <div class="mini-metric">
+
                 <div class="mini-label">
                     Severity
                 </div>
@@ -752,9 +1094,12 @@ for recommendation in filtered_recommendations:
                 <div class="mini-value">
                     {recommendation["severity"]}
                 </div>
+
             </div>
 
+
             <div class="mini-metric">
+
                 <div class="mini-label">
                     Impact
                 </div>
@@ -762,9 +1107,12 @@ for recommendation in filtered_recommendations:
                 <div class="mini-value">
                     {recommendation["impact"]}
                 </div>
+
             </div>
 
+
             <div class="mini-metric">
+
                 <div class="mini-label">
                     Confidence
                 </div>
@@ -772,25 +1120,34 @@ for recommendation in filtered_recommendations:
                 <div class="mini-value">
                     {recommendation["confidence"]}%
                 </div>
+
             </div>
 
         </div>
+
+
+        <div class="{source_class}">
+            {explanation_source}
+        </div>
+
 
         <div class="section-label">
             What happened
         </div>
 
         <div class="section-text">
-            {what_happened}
+            {safe_what_happened}
         </div>
+
 
         <div class="section-label">
             Why it matters
         </div>
 
         <div class="section-text">
-            {why_it_matters}
+            {safe_why_it_matters}
         </div>
+
 
         <div class="action-box">
 
@@ -799,16 +1156,24 @@ for recommendation in filtered_recommendations:
             </div>
 
             <div class="action-text">
-                {recommended_action}
+                {safe_recommended_action}
             </div>
 
         </div>
         """)
 
-        button_space, approve_col, dismiss_col = st.columns(
-            [3.4, 1.7, 1],
-            vertical_alignment="center",
+
+        spacer, approve_col, dismiss_col = (
+            st.columns(
+                [3.3, 1.8, 1],
+                vertical_alignment="center",
+            )
         )
+
+
+        # ----------------------------
+        # APPROVE
+        # ----------------------------
 
         with approve_col:
 
@@ -816,7 +1181,10 @@ for recommendation in filtered_recommendations:
 
                 st.button(
                     "✓ Added to tasks",
-                    key=f"approved-{task_id}",
+                    key=(
+                        f"approved-"
+                        f"{recommendation_id}"
+                    ),
                     disabled=True,
                     use_container_width=True,
                 )
@@ -825,57 +1193,155 @@ for recommendation in filtered_recommendations:
 
                 if st.button(
                     "Approve & add to tasks",
-                    key=f"approve-{task_id}",
+                    key=(
+                        f"approve-"
+                        f"{recommendation_id}"
+                    ),
                     type="primary",
                     use_container_width=True,
                 ):
 
-                    st.session_state.tasks.append({
-                        "id": task_id,
-                        "name": recommendation["name"],
-                        "platform": recommendation["platform"],
-                        "type": recommendation["type"],
-                        "priority": recommendation["priority"],
-                        "status": "To Do",
-                    })
+                    # Extra protection against duplicates
+                    if not any(
+                        task["id"]
+                        == recommendation_id
+                        for task
+                        in st.session_state.tasks
+                    ):
+
+                        st.session_state.tasks.append({
+                            "id": (
+                                recommendation_id
+                            ),
+                            "name": (
+                                recommendation[
+                                    "name"
+                                ]
+                            ),
+                            "platform": (
+                                recommendation[
+                                    "platform"
+                                ]
+                            ),
+                            "type": (
+                                recommendation[
+                                    "type"
+                                ]
+                            ),
+                            "priority": (
+                                recommendation[
+                                    "priority"
+                                ]
+                            ),
+                            "status": "To Do",
+                        })
 
                     st.rerun()
+
+
+        # ----------------------------
+        # DISMISS
+        # ----------------------------
 
         with dismiss_col:
 
             if st.button(
                 "Dismiss",
-                key=f"dismiss-{task_id}",
+                key=(
+                    f"dismiss-"
+                    f"{recommendation_id}"
+                ),
                 use_container_width=True,
             ):
 
-                if task_id not in st.session_state.dismissed:
-                    st.session_state.dismissed.append(task_id)
+                if (
+                    recommendation_id
+                    not in st.session_state.dismissed
+                ):
+
+                    st.session_state.dismissed.append(
+                        recommendation_id
+                    )
 
                 st.rerun()
+
 
     st.write("")
 
 
-# --------------------------------------------------
+# =========================================================
 # EMPTY STATE
-# --------------------------------------------------
+# =========================================================
 
 if not filtered_recommendations:
 
     st.info(
         "No recommendations match this filter."
     )
-# Approved tasks remain available even if their recommendation is dismissed.
+
+
+# =========================================================
+# TASK LIST
+# =========================================================
+
+st.write("")
+
+st.html("""
+<div class="task-title">
+    Task List
+</div>
+
+<div class="task-subtitle">
+    Recommendations approved for human review.
+</div>
+""")
+
+
 if st.session_state.tasks:
-    st.subheader("Task list")
-    st.dataframe(
-        pd.DataFrame(st.session_state.tasks)[
-            ["name", "platform", "type", "priority", "status"]
-        ].rename(columns={
-            "name": "Name", "platform": "Platform", "type": "Type",
-            "priority": "Priority", "status": "Status",
-        }),
-        hide_index=True,
-        use_container_width=True,
+
+    sorted_tasks = sorted(
+        st.session_state.tasks,
+        key=lambda task: task["priority"],
+        reverse=True,
+    )
+
+    for task in sorted_tasks:
+
+        safe_task_name = html.escape(
+            str(task["name"])
+        )
+
+        safe_task_platform = html.escape(
+            str(task["platform"])
+        )
+
+        safe_task_type = html.escape(
+            str(task["type"])
+        )
+
+        safe_task_status = html.escape(
+            str(task["status"])
+        )
+
+        st.html(f"""
+        <div class="task-row">
+
+            <div class="task-name">
+                {safe_task_name}
+            </div>
+
+            <div class="task-meta">
+                {safe_task_platform}
+                · {safe_task_type}
+                · Priority {task["priority"]}
+                · {safe_task_status}
+            </div>
+
+        </div>
+        """)
+
+else:
+
+    st.caption(
+        "No recommendations have been approved yet."
     )
